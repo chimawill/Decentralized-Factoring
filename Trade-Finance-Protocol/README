@@ -1,0 +1,255 @@
+# Global Trade Invoice Token Smart Contract
+
+A decentralized system for tokenizing trade invoices and facilitating trade finance on the Stacks blockchain using Clarity smart contracts.
+
+## Overview
+This smart contract enables businesses to create, manage, and finance trade invoices in a trustless, decentralized environment. It provides a platform for invoice issuers, buyers, and financiers to interact without intermediaries, while maintaining transparency and security through blockchain technology.
+
+## Features
+### Core Functionality
+- **Invoice Creation**: Issuers can create invoices with detailed information including amount, currency, due date, and description
+- **Invoice Approval**: Buyers can approve invoices before financing
+- **Invoice Financing**: Third-party financiers can provide early payment to invoice issuers
+- **Payment Processing**: Buyers can make payments with automatic distribution to financiers or issuers
+- **Invoice Cancellation**: Issuers can cancel unfunded invoices
+- **Platform Fee System**: Automated fee collection on payments (default 2.5%)
+- **Balance Management**: Internal accounting system for user balances and withdrawals
+
+### Security Features
+
+- **Input Validation**: All user inputs are validated to prevent malformed data
+- **Access Control**: Role-based permissions (issuer, buyer, financier)
+- **Status Management**: Invoice lifecycle tracking with state transitions
+- **Error Handling**: Comprehensive error codes for debugging and user feedback
+
+## Invoice Lifecycle
+
+```
+PENDING → APPROVED → FINANCED → PAID
+    ↓
+CANCELLED (only if not financed)
+```
+1. **Pending**: Invoice created, waiting for buyer approval
+2. **Approved**: Buyer has approved the invoice, ready for financing
+3. **Financed**: A financier has provided funding
+4. **Paid**: Buyer has completed payment
+5. **Cancelled**: Invoice cancelled by issuer (only possible before financing)
+
+## Contract Architecture
+### Data Structures
+
+#### Invoices Map
+Stores core invoice information:
+- Issuer and buyer principals
+- Amount and currency
+- Issue and due dates
+- Status and description
+- Invoice number
+
+#### Invoice Financing Map
+Tracks financing details:
+- Financier principal (optional)
+- Financed amount and interest rate
+- Finance date
+
+#### Invoice Payments Map
+Records payment information:
+- Paid amount and payment date
+- Remaining amount
+
+#### User Balances Map
+Internal accounting for user funds
+
+#### Collected Fees Map
+Platform fee collection tracking
+
+### Constants
+#### Error Codes
+- `u100`: Owner-only operation
+- `u101`: Invoice not found
+- `u102`: Unauthorized access
+- `u103`: Already exists
+- `u104`: Invalid amount
+- `u105`: Invoice already paid
+- `u106`: Invoice cancelled
+- `u107`: Invalid status
+- `u108`: Insufficient balance
+- `u109`: Invalid input
+
+#### Status Codes
+- `u1`: Pending
+- `u2`: Approved
+- `u3`: Financed
+- `u4`: Paid
+- `u5`: Cancelled
+
+## Public Functions
+### `create-invoice`
+Creates a new invoice in the system.
+
+**Parameters:**
+- `buyer` (principal): The buyer's wallet address
+- `amount` (uint): Invoice amount
+- `currency` (string-ascii 10): Currency code (e.g., "USD", "EUR")
+- `due-date` (uint): Block height when payment is due
+- `description` (string-utf8 256): Invoice description
+- `invoice-number` (string-ascii 50): Unique invoice identifier
+
+**Returns:** Invoice ID (uint)
+**Validations:**
+- Buyer cannot be the same as issuer
+- Amount must be greater than 0
+- Currency must be 1-10 characters
+- Due date must be in the future
+- Description max 256 characters
+- Invoice number must be 1-50 characters
+
+### `approve-invoice`
+Buyer approves an invoice for financing.
+
+**Parameters:**
+- `invoice-id` (uint): ID of the invoice to approve
+
+**Returns:** Boolean success
+
+**Requirements:**
+- Must be called by the buyer
+- Invoice must be in pending status
+
+### `finance-invoice`
+Financier provides funding for an approved invoice.
+
+**Parameters:**
+- `invoice-id` (uint): ID of the invoice to finance
+- `financed-amount` (uint): Amount to finance
+- `interest-rate` (uint): Interest rate in basis points (e.g., 500 = 5%)
+
+**Returns:** Boolean success
+
+**Validations:**
+- Invoice must be in approved status
+- Financed amount must be > 0 and ≤ invoice amount
+- Interest rate must be ≤ 10000 (100%)
+
+### `pay-invoice`
+Buyer makes a payment on an invoice.
+
+**Parameters:**
+- `invoice-id` (uint): ID of the invoice to pay
+- `payment-amount` (uint): Amount to pay
+
+**Returns:** Boolean success
+
+**Features:**
+- Supports partial payments
+- Automatic platform fee deduction (2.5% default)
+- Distributes payment to financier or issuer
+- Updates invoice status to "paid" when fully paid
+
+**Requirements:**
+- Must be called by the buyer
+- Invoice cannot be paid or cancelled
+- Payment amount must be ≤ remaining amount
+
+### `cancel-invoice`
+Issuer cancels an invoice.
+
+**Parameters:**
+- `invoice-id` (uint): ID of the invoice to cancel
+
+**Returns:** Boolean success
+
+**Requirements:**
+- Must be called by the issuer
+- Invoice must not be financed
+- Invoice must not be already paid
+
+### `withdraw-balance`
+Withdraw funds from internal balance.
+
+**Parameters:**
+- `amount` (uint): Amount to withdraw
+
+**Returns:** Boolean success
+
+**Requirements:**
+- User must have sufficient balance
+
+### `set-platform-fee` (Owner Only)
+Updates the platform fee percentage.
+
+**Parameters:**
+- `new-fee-percentage` (uint): Fee in basis points (max 1000 = 10%)
+
+**Returns:** Boolean success
+
+### `withdraw-platform-fees` (Owner Only)
+Withdraw collected platform fees.
+
+**Parameters:**
+- `amount` (uint): Amount to withdraw
+**Returns:** Boolean success
+
+## Read-Only Functions
+- `get-invoice`: Retrieve invoice details
+- `get-invoice-financing`: Get financing information
+- `get-invoice-payment`: Get payment status
+- `get-user-balance`: Check user's balance
+- `get-invoice-counter`: Get total number of invoices
+- `get-platform-fee-percentage`: Get current platform fee
+- `calculate-platform-fee`: Calculate fee for a given amount
+- `get-collected-fees`: Get fees collected for a user
+
+## Usage Example
+### 1. Create an Invoice
+
+```clarity
+(contract-call? .trade-invoice-contract create-invoice
+  'ST1BUYER123...  ;; buyer principal
+  u10000           ;; 10,000 units
+  "USD"            ;; currency
+  u1000            ;; due at block 1000
+  u"Payment for goods"  ;; description
+  "INV-2024-001"   ;; invoice number
+)
+;; Returns: (ok u1)
+```
+
+### 2. Buyer Approves Invoice
+```clarity
+(contract-call? .trade-invoice-contract approve-invoice u1)
+;; Returns: (ok true)
+```
+
+### 3. Financier Provides Funding
+```clarity
+(contract-call? .trade-invoice-contract finance-invoice
+  u1      ;; invoice ID
+  u9500   ;; finance 9,500 units (95% of invoice)
+  u800    ;; 8% interest rate
+)
+;; Returns: (ok true)
+```
+
+### 4. Buyer Makes Payment
+```clarity
+(contract-call? .trade-invoice-contract pay-invoice
+  u1      ;; invoice ID
+  u10000  ;; full payment
+)
+;; Returns: (ok true)
+;; Platform fee (2.5% = 250) automatically deducted
+;; Financier receives 9,750 units
+```
+
+### 5. Withdraw Funds
+```clarity
+(contract-call? .trade-invoice-contract withdraw-balance u9750)
+;; Returns: (ok true)
+```
+## Security Considerations
+1. **Input Validation**: All user inputs are validated before processing
+2. **Access Control**: Functions enforce role-based permissions
+3. **State Management**: Invoice status transitions are strictly controlled
+4. **Reentrancy Protection**: State updates occur before external calls
+5. **Integer Overflow**: Clarity's built-in protection against overflow
